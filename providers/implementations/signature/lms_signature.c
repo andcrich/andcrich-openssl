@@ -125,7 +125,7 @@ static int lms_verify(void *vctx, const unsigned char *sigbuf, size_t sigbuf_len
     LMS_SIG *sig = NULL;
 
     /* A root public key is required to perform a verify operation */
-    if (pub == NULL)
+    if (pub == NULL || pub->levels != 1)
         return 0;
 
     /* Decode the LMS signature data into a LMS_SIG object */
@@ -191,3 +191,53 @@ const OSSL_DISPATCH ossl_lms_signature_functions[] = {
 #endif
     OSSL_DISPATCH_END
 };
+
+#ifndef FIPS_MODULE
+static const char **hss_lms_key_types(void)
+{
+    static const char *types[] = { "LMS", NULL };
+
+    return types;
+}
+
+static int hss_lms_verify_msg_init(void *vctx, void *vkey, const OSSL_PARAM params[])
+{
+    PROV_LMS_CTX *ctx = vctx;
+    const OSSL_PARAM *param;
+    const char *digest;
+
+    if (!lms_verify_msg_init(vctx, vkey, NULL))
+        return 0;
+
+    param = OSSL_PARAM_locate_const(params, OSSL_SIGNATURE_PARAM_DIGEST);
+    if (param == NULL)
+        return 1;
+    if (!OSSL_PARAM_get_utf8_string_ptr(param, &digest))
+        return 0;
+
+    /* CMS identifies both SHA-256 LMS output sizes by id-sha256. */
+    if (EVP_MD_is_a(ctx->md, digest)
+        || (strcmp(digest, "SHA256") == 0 && EVP_MD_is_a(ctx->md, "SHA256-192")))
+        return 1;
+
+    ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_DIGEST);
+    return 0;
+}
+
+static int hss_lms_verify(void *vctx, const unsigned char *sig, size_t siglen,
+    const unsigned char *msg, size_t msglen)
+{
+    PROV_LMS_CTX *ctx = vctx;
+
+    return ossl_hss_verify_encoded(ctx->key, ctx->md, sig, siglen, msg, msglen);
+}
+
+const OSSL_DISPATCH ossl_hss_lms_signature_functions[] = {
+    { OSSL_FUNC_SIGNATURE_NEWCTX, (void (*)(void))lms_newctx },
+    { OSSL_FUNC_SIGNATURE_FREECTX, (void (*)(void))lms_freectx },
+    { OSSL_FUNC_SIGNATURE_VERIFY_MESSAGE_INIT, (void (*)(void))hss_lms_verify_msg_init },
+    { OSSL_FUNC_SIGNATURE_VERIFY, (void (*)(void))hss_lms_verify },
+    { OSSL_FUNC_SIGNATURE_QUERY_KEY_TYPES, (void (*)(void))hss_lms_key_types },
+    OSSL_DISPATCH_END
+};
+#endif

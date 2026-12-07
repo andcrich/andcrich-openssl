@@ -30,7 +30,7 @@
  * -    1 bitstring lead byte
  *
  * A HSS key with a single tree also represents LMS public key.
- * This has 4 extra bytes after the above data with the value 0x00, 0x00, 0x00, 0x01
+ * The next 4 bytes hold the HSS level count.
  *
  * The LMS public key consists of
  *  4 byte LMS type
@@ -41,8 +41,7 @@
  */
 
 #define LMS_SPKI_OVERHEAD 20
-#define HSS_HEADER 4
-#define HSS_LMS_SPKI_OVERHEAD (LMS_SPKI_OVERHEAD + HSS_HEADER)
+#define HSS_LMS_SPKI_OVERHEAD (LMS_SPKI_OVERHEAD + HSS_HEADER_SIZE)
 #define HSS_LMS_HEADER(n) {                                           \
     0x30, 0x2E + n, 0x30, 0x0d,                                       \
     0x06, 0x0b,                                                       \
@@ -80,7 +79,8 @@ static const LMS_SPKI_FMT *find_spkifmt(const uint8_t *pk, int pk_len)
         return NULL;
 
     for (i = 0; i < OSSL_NELEM(codecs); ++i) {
-        if (memcmp(pk, codecs[i].spkifmt->header, HSS_LMS_SPKI_OVERHEAD) == 0)
+        if (pk_len == codecs[i].spkifmt->header[1] + 2
+            && memcmp(pk, codecs[i].spkifmt->header, LMS_SPKI_OVERHEAD) == 0)
             return codecs[i].spkifmt;
     }
     return NULL;
@@ -100,10 +100,10 @@ ossl_lms_d2i_PUBKEY(const uint8_t *pk, int pk_len, PROV_CTX *provctx)
     if ((ret = ossl_lms_key_new(libctx)) == NULL)
         return NULL;
 
-    pk += sizeof(spkifmt->header);
-    pk_len -= sizeof(spkifmt->header);
+    pk += LMS_SPKI_OVERHEAD;
+    pk_len -= LMS_SPKI_OVERHEAD;
 
-    if (!ossl_lms_pubkey_decode(pk, (size_t)pk_len, ret)) {
+    if (!ossl_hss_pubkey_decode(pk, (size_t)pk_len, ret)) {
         ERR_raise_data(ERR_LIB_PROV, PROV_R_BAD_ENCODING,
             "error parsing LMS public key from input SPKI");
         ossl_lms_key_free(ret);
@@ -121,26 +121,12 @@ int ossl_lms_i2d_pubkey(const LMS_KEY *key, unsigned char **out)
         return 0;
     }
     if (out != NULL) {
-        WPACKET pkt;
-        size_t sz = HSS_HEADER + key->pub.encodedlen;
-        uint8_t *buf = OPENSSL_malloc(sz);
-        int ret;
-
-        if (buf == NULL)
+        *out = OPENSSL_malloc(ossl_hss_pubkey_encode(key, NULL));
+        if (*out == NULL)
             return 0;
-        ret = WPACKET_init_static_len(&pkt, buf, sz, 0)
-            /* Output HSS format which has a 4 byte value (L = 1) */
-            && WPACKET_memcpy(&pkt, hss_lms_32_spkifmt.header + sizeof(hss_lms_32_spkifmt.header) - HSS_HEADER, HSS_HEADER)
-            /* Output the LMS encoded public key */
-            && WPACKET_memcpy(&pkt, key->pub.encoded, key->pub.encodedlen);
-        WPACKET_cleanup(&pkt);
-        if (ret == 0) {
-            OPENSSL_free(buf);
-            return 0;
-        }
-        *out = buf;
+        ossl_hss_pubkey_encode(key, *out);
     }
-    return (int)key->pub.encodedlen + HSS_HEADER;
+    return (int)ossl_hss_pubkey_encode(key, NULL);
 }
 
 static const char *get_digest(const char *name)

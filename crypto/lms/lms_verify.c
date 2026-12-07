@@ -171,3 +171,64 @@ err:
     EVP_MD_CTX_free(ctx);
     return ret;
 }
+
+static int lms_verify_encoded(const LMS_KEY *key, const EVP_MD *md,
+    const unsigned char *bytes, size_t len, const unsigned char *msg, size_t msglen)
+{
+    LMS_SIG *sig;
+    int ret;
+
+    if (!ossl_lms_sig_decode(&sig, key, bytes, len))
+        return 0;
+
+    ret = ossl_lms_sig_verify(sig, key, md, msg, msglen);
+    ossl_lms_sig_free(sig);
+    return ret;
+}
+
+/* RFC 8554, Algorithm 8. Verify each child key before using it. */
+int ossl_hss_verify_encoded(const LMS_KEY *key, const EVP_MD *md,
+    const unsigned char *sig, size_t siglen, const unsigned char *msg, size_t msglen)
+{
+    PACKET pkt;
+    const LMS_KEY *parent = key;
+    LMS_KEY *child = NULL;
+    uint32_t count;
+    int ret = 0;
+
+    if (key == NULL || key->levels == 0 || key->levels > HSS_MAX_LEVELS
+        || !PACKET_buf_init(&pkt, sig, siglen)
+        || !PACKET_get_net_4_len_u32(&pkt, &count)
+        || count != key->levels - 1)
+        return 0;
+
+    if (count != 0 && (child = ossl_lms_key_new(key->libctx)) == NULL)
+        return 0;
+
+    for (; count > 0; count--) {
+        const unsigned char *parent_sig, *child_key;
+        size_t parent_siglen = ossl_lms_key_get_sig_len(parent);
+        size_t child_keylen;
+
+        if (!PACKET_get_bytes(&pkt, &parent_sig, parent_siglen))
+            goto end;
+
+        child_keylen = ossl_lms_pubkey_length(PACKET_data(&pkt), PACKET_remaining(&pkt));
+        if (child_keylen == 0
+            || !PACKET_get_bytes(&pkt, &child_key, child_keylen)
+            || !lms_verify_encoded(parent, md, parent_sig, parent_siglen,
+                child_key, child_keylen)
+            || !ossl_lms_pubkey_decode(child_key, child_keylen, child)
+            || child->lms_params->n != key->lms_params->n
+            || !EVP_MD_is_a(md, child->lms_params->digestname))
+            goto end;
+
+        parent = child;
+    }
+
+    ret = lms_verify_encoded(parent, md, PACKET_data(&pkt), PACKET_remaining(&pkt),
+        msg, msglen);
+end:
+    ossl_lms_key_free(child);
+    return ret;
+}

@@ -78,7 +78,7 @@ err:
  * @returns 1 if the signature is successfully decoded,
  *          otherwise it returns 0.
  */
-int ossl_lms_sig_decode(LMS_SIG **out, LMS_KEY *pub,
+int ossl_lms_sig_decode(LMS_SIG **out, const LMS_KEY *pub,
     const unsigned char *sig, size_t siglen)
 {
     PACKET pkt;

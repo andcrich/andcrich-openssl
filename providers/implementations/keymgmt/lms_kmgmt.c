@@ -104,6 +104,9 @@ static int lms_export(void *keydata, int selection, OSSL_CALLBACK *param_cb,
     LMS_KEY *lmskey = keydata;
     OSSL_PARAM_BLD *tmpl;
     OSSL_PARAM *params = NULL;
+    unsigned char hss_pub[HSS_HEADER_SIZE + LMS_MAX_PUBKEY];
+    const unsigned char *pub;
+    size_t publen;
     int ret = 0;
 
     if (!ossl_prov_is_running() || lmskey == NULL)
@@ -116,10 +119,14 @@ static int lms_export(void *keydata, int selection, OSSL_CALLBACK *param_cb,
     if (tmpl == NULL)
         return 0;
 
+    pub = lmskey->pub.encoded;
+    publen = lmskey->pub.encodedlen;
+    if (lmskey->levels > 1) {
+        publen = ossl_hss_pubkey_encode(lmskey, hss_pub);
+        pub = hss_pub;
+    }
     if (!ossl_param_build_set_octet_string(tmpl, params,
-            OSSL_PKEY_PARAM_pub_key,
-            lmskey->pub.encoded,
-            lmskey->pub.encodedlen))
+            OSSL_PKEY_PARAM_pub_key, pub, publen))
         goto err;
 
     params = OSSL_PARAM_BLD_to_param(tmpl);
@@ -168,6 +175,7 @@ static const OSSL_PARAM *lms_gettable_params(void *provctx)
 static int lms_get_params(void *keydata, OSSL_PARAM params[])
 {
     LMS_KEY *key = keydata;
+    unsigned char hss_pub[HSS_HEADER_SIZE + LMS_MAX_PUBKEY];
     const uint8_t *d;
     size_t len;
     struct lms_get_params_st p;
@@ -191,6 +199,10 @@ static int lms_get_params(void *keydata, OSSL_PARAM params[])
         d = ossl_lms_key_get_pub(key);
         if (d != NULL) {
             len = ossl_lms_key_get_pub_len(key);
+            if (key->levels > 1) {
+                len = ossl_hss_pubkey_encode(key, hss_pub);
+                d = hss_pub;
+            }
             if (!OSSL_PARAM_set_octet_string(p.pubkey, d, len))
                 return 0;
         }

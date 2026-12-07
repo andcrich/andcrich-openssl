@@ -528,6 +528,7 @@ static const OSSL_ALGORITHM deflt_signature[] = {
 #endif
 #ifndef OPENSSL_NO_LMS
     { PROV_NAMES_LMS, "provider=default", ossl_lms_signature_functions },
+    { "HSS-LMS", "provider=default", ossl_hss_lms_signature_functions },
 #endif
 #ifndef OPENSSL_NO_SLH_DSA
     { PROV_NAMES_SLH_DSA_SHA2_128S, "provider=default",

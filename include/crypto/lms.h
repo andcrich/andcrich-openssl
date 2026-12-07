@@ -65,6 +65,8 @@
 
 /* Constants used for verifying */
 #define LMS_SIZE_q 4
+#define HSS_HEADER_SIZE 4
+#define HSS_MAX_LEVELS 8
 
 /* XDR sizes when encoding and decoding */
 #define LMS_SIZE_I 16
@@ -139,6 +141,7 @@ typedef struct lms_key_st {
     const LMS_PARAMS *lms_params;
     const LM_OTS_PARAMS *ots_params;
     OSSL_LIB_CTX *libctx;
+    uint32_t levels; /* Includes the root LMS key. */
     unsigned char *Id; /* A pointer to 16 bytes (I[16]) */
     LMS_PUB_KEY pub;
 } LMS_KEY;
@@ -155,6 +158,9 @@ int ossl_lms_key_has(const LMS_KEY *key, int selection);
 int ossl_lms_pubkey_from_params(const OSSL_PARAM *pub, LMS_KEY *lmskey);
 int ossl_lms_pubkey_decode(const unsigned char *pub, size_t publen,
     LMS_KEY *lmskey);
+int ossl_hss_pubkey_decode(const unsigned char *pub, size_t publen,
+    LMS_KEY *lmskey);
+size_t ossl_hss_pubkey_encode(const LMS_KEY *key, unsigned char *out);
 size_t ossl_lms_pubkey_length(const unsigned char *data, size_t datalen);
 
 const uint8_t *ossl_lms_key_get_pub(const LMS_KEY *key);

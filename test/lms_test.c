@@ -315,6 +315,33 @@ static int lms_verify_test(int tst)
     return ret;
 }
 
+static int hss_verify_test(int tst)
+{
+    const LMS_ACVP_TEST_DATA *td = &lms_testdata[tst];
+    EVP_PKEY_CTX *ctx = NULL;
+    EVP_PKEY *pkey = NULL;
+    EVP_SIGNATURE *sig = NULL;
+    int ret;
+
+    /* The ACVP vectors have a four-byte HSS header on the key and signature. */
+    ret = TEST_ptr(pkey = lms_pubkey_from_data(td->pub - 4, td->publen + 4))
+        && TEST_ptr(sig = EVP_SIGNATURE_fetch(libctx, "HSS-LMS", NULL))
+        && TEST_ptr(ctx = EVP_PKEY_CTX_new_from_pkey(libctx, pkey, NULL))
+        && TEST_int_eq(EVP_PKEY_verify_message_init(ctx, sig, NULL), 1)
+        && TEST_int_eq(EVP_PKEY_verify(ctx, td->sig - 4, td->siglen + 4,
+                           td->msg, td->msglen),
+            1)
+        && TEST_int_le(EVP_PKEY_verify(ctx, td->sig - 4, td->siglen + 4,
+                           td->msg, td->msglen - 1),
+            0);
+
+    ERR_clear_error();
+    EVP_PKEY_free(pkey);
+    EVP_PKEY_CTX_free(ctx);
+    EVP_SIGNATURE_free(sig);
+    return ret;
+}
+
 static int lms_digest_verify_fail_test(void)
 {
     int ret = 0;
@@ -644,6 +671,8 @@ int setup_tests(void)
     ADD_TEST(lms_pubkey_decoder_test);
     ADD_TEST(lms_pubkey_decoder_fail_test);
     ADD_ALL_TESTS(lms_verify_test, OSSL_NELEM(lms_testdata));
+    if (config_file == NULL)
+        ADD_ALL_TESTS(hss_verify_test, OSSL_NELEM(lms_testdata));
     ADD_TEST(lms_verify_fail_test);
     ADD_TEST(lms_digest_verify_fail_test);
     ADD_TEST(lms_digest_signing_fail_test);

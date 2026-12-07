@@ -57,7 +57,9 @@ typedef struct lms_signature_st {
 LMS_SIG *ossl_lms_sig_new(void);
 void ossl_lms_sig_free(LMS_SIG *sig);
 LMS_SIG *ossl_lms_sig_from_pkt(PACKET *pkt, const LMS_KEY *pub);
-int ossl_lms_sig_decode(LMS_SIG **out, LMS_KEY *pub,
+int ossl_hss_verify_encoded(const LMS_KEY *key, const EVP_MD *md,
+    const unsigned char *sig, size_t siglen, const unsigned char *msg, size_t msglen);
+int ossl_lms_sig_decode(LMS_SIG **out, const LMS_KEY *pub,
     const unsigned char *sig, size_t siglen);
 int ossl_lms_sig_verify(const LMS_SIG *lms_sig, const LMS_KEY *pub,
     const EVP_MD *md,

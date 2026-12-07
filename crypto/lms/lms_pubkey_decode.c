@@ -106,6 +106,7 @@ int ossl_lms_pubkey_decode(const unsigned char *pub, size_t publen,
     if (!lms_pubkey_from_pkt(lmskey, pkey->encoded, publen))
         goto err;
     pkey->encodedlen = publen;
+    lmskey->levels = 1;
     return 1;
 err:
     OPENSSL_free(pkey->encoded);
@@ -114,8 +115,24 @@ err:
     return 0;
 }
 
+int ossl_hss_pubkey_decode(const unsigned char *pub, size_t publen,
+    LMS_KEY *lmskey)
+{
+    PACKET pkt;
+    uint32_t levels;
+
+    if (!PACKET_buf_init(&pkt, pub, publen)
+        || !PACKET_get_net_4_len_u32(&pkt, &levels)
+        || levels == 0 || levels > HSS_MAX_LEVELS
+        || !ossl_lms_pubkey_decode(PACKET_data(&pkt), PACKET_remaining(&pkt), lmskey))
+        return 0;
+
+    lmskey->levels = levels;
+    return 1;
+}
+
 /**
- * @brief Load a LMS public key from OSSL_PARAM data.
+ * @brief Load an LMS or HSS public key from OSSL_PARAM data.
  *
  * @param params An array of OSSL_PARAM
  * @param lmskey The LMS_KEY to load the public key data into.
@@ -133,7 +150,10 @@ int ossl_lms_pubkey_from_params(const OSSL_PARAM *pub, LMS_KEY *lmskey)
     if (pub == NULL
         || pub->data == NULL
         || pub->data_type != OSSL_PARAM_OCTET_STRING
-        || !ossl_lms_pubkey_decode(pub->data, pub->data_size, lmskey))
+        || pub->data_size == 0)
         return 0;
-    return 1;
+
+    if (ossl_lms_pubkey_length(pub->data, pub->data_size) == pub->data_size)
+        return ossl_lms_pubkey_decode(pub->data, pub->data_size, lmskey);
+    return ossl_hss_pubkey_decode(pub->data, pub->data_size, lmskey);
 }

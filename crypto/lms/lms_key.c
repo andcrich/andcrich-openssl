@@ -8,6 +8,7 @@
  */
 
 #include <openssl/core_dispatch.h>
+#include <openssl/byteorder.h>
 #include "crypto/lms.h"
 #include <string.h>
 
@@ -56,7 +57,8 @@ int ossl_lms_key_equal(const LMS_KEY *key1, const LMS_KEY *key2, int selection)
 {
     int ok = 1;
 
-    if (key1->lms_params != key2->lms_params
+    if (key1->levels != key2->levels
+        || key1->lms_params != key2->lms_params
         || key1->ots_params != key2->ots_params)
         return 0;
 
@@ -111,6 +113,18 @@ int ossl_lms_key_has(const LMS_KEY *key, int selection)
 const uint8_t *ossl_lms_key_get_pub(const LMS_KEY *key)
 {
     return key->pub.encoded;
+}
+
+size_t ossl_hss_pubkey_encode(const LMS_KEY *key, unsigned char *out)
+{
+    if (key->pub.encoded == NULL)
+        return 0;
+
+    if (out != NULL) {
+        OPENSSL_store_u32_be(out, key->levels);
+        memcpy(out + HSS_HEADER_SIZE, key->pub.encoded, key->pub.encodedlen);
+    }
+    return HSS_HEADER_SIZE + key->pub.encodedlen;
 }
 
 /* The encoded public key size */
