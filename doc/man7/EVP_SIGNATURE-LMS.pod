@@ -19,6 +19,18 @@ functions used for LMS signatures. Streaming is not currently supported,
 and since the signature data contains data related to the digest used, functions
 that specify the digest name are not necessary.
 
+=head2 HSS/LMS signatures
+
+The default provider also offers the B<HSS-LMS> verification algorithm.
+It uses the B<LMS> public key type and takes the HSS signature encoding
+from RFC 8554, including the four-byte count of signed child public keys.
+Use EVP_SIGNATURE_fetch() with the name C<HSS-LMS> and pass the resulting
+algorithm to EVP_PKEY_verify_message_init(). The B<LMS> operation continues
+to take the single-tree LMS signature encoding.
+
+CMS_verify() supports detached binary HSS/LMS SignedData as defined in
+RFC 9708, including messages with signed attributes.
+
 =head2 FIPS indicator
 
 The following parameter can be retrieved using

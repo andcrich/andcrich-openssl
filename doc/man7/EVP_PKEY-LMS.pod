@@ -22,8 +22,10 @@ LMS keymanager for import and export.
 
 =item "pub" (B<OSSL_PKEY_PARAM_PUB_KEY>) <octet string>
 
-Used for getting and setting the encoding of an LMS public key. The public key
-is expected to be in XDR format.
+Used for getting and setting the encoding of an LMS or HSS public key in
+XDR form. For HSS, a four-byte level count precedes the root LMS key.
+Single-tree keys are returned in the original LMS format and multi-tree keys
+are returned in the HSS format.
 
 =back
 
