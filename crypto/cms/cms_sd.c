@@ -9,6 +9,7 @@
 
 #include "internal/cryptlib.h"
 #include <openssl/asn1t.h>
+#include <openssl/core_names.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
@@ -1300,6 +1301,56 @@ err:
     return 0;
 }
 
+static int cms_hss_lms_signer(const CMS_SignerInfo *si)
+{
+    return OBJ_obj2nid(si->signatureAlgorithm->algorithm) == NID_id_alg_hss_lms_hashsig
+        || EVP_PKEY_is_a(si->pkey, "LMS");
+}
+
+static EVP_PKEY_CTX *cms_hss_lms_verify_init(const CMS_SignerInfo *si)
+{
+    const CMS_CTX *ctx = si->cms_ctx;
+    OSSL_LIB_CTX *libctx = ossl_cms_ctx_get0_libctx(ctx);
+    const char *propq = ossl_cms_ctx_get0_propq(ctx);
+    EVP_SIGNATURE *alg = NULL;
+    EVP_PKEY_CTX *pctx = NULL;
+    OSSL_PARAM params[2];
+    const ASN1_OBJECT *oid;
+    int type, nid;
+    const char *digest;
+
+    X509_ALGOR_get0(&oid, &type, NULL, si->signatureAlgorithm);
+    if (OBJ_obj2nid(oid) != NID_id_alg_hss_lms_hashsig || type != V_ASN1_UNDEF
+        || !EVP_PKEY_is_a(si->pkey, "LMS")) {
+        ERR_raise(ERR_LIB_CMS, CMS_R_VERIFICATION_FAILURE);
+        return NULL;
+    }
+
+    X509_ALGOR_get0(&oid, &type, NULL, si->digestAlgorithm);
+    nid = OBJ_obj2nid(oid);
+    if (nid == NID_sha256 && (type == V_ASN1_UNDEF || type == V_ASN1_NULL)) {
+        digest = "SHA256";
+    } else if (nid == NID_shake256 && type == V_ASN1_UNDEF) {
+        digest = "SHAKE256";
+    } else {
+        ERR_raise(ERR_LIB_CMS, CMS_R_UNKNOWN_DIGEST_ALGORITHM);
+        return NULL;
+    }
+
+    params[0] = OSSL_PARAM_construct_utf8_string(OSSL_SIGNATURE_PARAM_DIGEST,
+        (char *)digest, 0);
+    params[1] = OSSL_PARAM_construct_end();
+    alg = EVP_SIGNATURE_fetch(libctx, "HSS-LMS", propq);
+    if (alg != NULL)
+        pctx = EVP_PKEY_CTX_new_from_pkey(libctx, si->pkey, propq);
+    if (pctx != NULL && EVP_PKEY_verify_message_init(pctx, alg, params) != 1) {
+        EVP_PKEY_CTX_free(pctx);
+        pctx = NULL;
+    }
+    EVP_SIGNATURE_free(alg);
+    return pctx;
+}
+
 int CMS_SignerInfo_verify(CMS_SignerInfo *si)
 {
     EVP_MD_CTX *mctx = NULL;
@@ -1319,6 +1370,23 @@ int CMS_SignerInfo_verify(CMS_SignerInfo *si)
 
     if (!ossl_cms_si_check_attributes(si))
         return -1;
+
+    if (cms_hss_lms_signer(si)) {
+        EVP_PKEY_CTX *pctx = cms_hss_lms_verify_init(si);
+
+        if (pctx == NULL)
+            return -1;
+        alen = ASN1_item_i2d((ASN1_VALUE *)si->signedAttrs, &abuf,
+            ASN1_ITEM_rptr(CMS_Attributes_Verify));
+        if (alen > 0 && abuf != NULL)
+            r = EVP_PKEY_verify(pctx, si->signature->data, si->signature->length,
+                abuf, alen);
+        OPENSSL_free(abuf);
+        EVP_PKEY_CTX_free(pctx);
+        if (r <= 0)
+            ERR_raise(ERR_LIB_CMS, CMS_R_VERIFICATION_FAILURE);
+        return r;
+    }
 
     if (cms_signature_nomd(si->pkey)) {
         r = ASN1_item_verify_ex(ASN1_ITEM_rptr(CMS_Attributes_Sign),
@@ -1459,6 +1527,20 @@ int CMS_SignerInfo_verify_ex(CMS_SignerInfo *si, BIO *chain, BIO *data)
 
     if (EVP_DigestFinal_ex(mctx, mval, &mlen) <= 0) {
         ERR_raise(ERR_LIB_CMS, CMS_R_UNABLE_TO_FINALIZE_CONTEXT);
+        goto err;
+    }
+
+    if (os == NULL && cms_hss_lms_signer(si)) {
+        if (data == NULL) {
+            ERR_raise(ERR_LIB_CMS, CMS_R_NO_CONTENT);
+            goto err;
+        }
+        pkctx = cms_hss_lms_verify_init(si);
+        if (pkctx != NULL)
+            r = cms_EVP_PKEY_verify(pkctx, data, si->signature->data,
+                si->signature->length, 0);
+        if (r <= 0)
+            ERR_raise(ERR_LIB_CMS, CMS_R_VERIFICATION_FAILURE);
         goto err;
     }
 
