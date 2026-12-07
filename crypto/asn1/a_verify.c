@@ -93,6 +93,7 @@ static int item_verify(const ASN1_ITEM *it, const X509_ALGOR *alg,
     EVP_PKEY_CTX *pctx;
     EVP_PKEY *pkey;
     EVP_MD *type = NULL;
+    EVP_SIGNATURE *hss = NULL;
     unsigned char *buf_in = NULL;
     int ret = -1, inl = 0;
     int mdnid, pknid;
@@ -123,7 +124,24 @@ static int item_verify(const ASN1_ITEM *it, const X509_ALGOR *alg,
         goto err;
     }
 
-    if (mdnid == NID_undef && evp_pkey_is_legacy(pkey)) {
+    if (pknid == NID_id_alg_hss_lms_hashsig) {
+        int ptype;
+
+        X509_ALGOR_get0(NULL, &ptype, NULL, alg);
+        if (ptype != V_ASN1_UNDEF) {
+            ERR_raise(ERR_LIB_ASN1, ASN1_R_UNKNOWN_SIGNATURE_ALGORITHM);
+            goto err;
+        }
+        if (!EVP_PKEY_is_a(pkey, "LMS")) {
+            ERR_raise(ERR_LIB_ASN1, ASN1_R_WRONG_PUBLIC_KEY_TYPE);
+            goto err;
+        }
+        hss = EVP_SIGNATURE_fetch(libctx, "HSS-LMS", propq);
+        if (hss == NULL || EVP_PKEY_verify_message_init(pctx, hss, NULL) != 1) {
+            ERR_raise(ERR_LIB_ASN1, ERR_R_EVP_LIB);
+            goto err;
+        }
+    } else if (mdnid == NID_undef && evp_pkey_is_legacy(pkey)) {
         if (pkey->ameth == NULL || pkey->ameth->item_verify == NULL) {
             ERR_raise(ERR_LIB_ASN1, ASN1_R_UNKNOWN_SIGNATURE_ALGORITHM);
             goto err;
@@ -198,14 +216,17 @@ static int item_verify(const ASN1_ITEM *it, const X509_ALGOR *alg,
     }
     inll = inl;
 
-    ret = EVP_DigestVerify(ctx, signature->data, (size_t)signature->length,
-        buf_in, inl);
+    if (hss != NULL)
+        ret = EVP_PKEY_verify(pctx, signature->data, signature->length, buf_in, inl);
+    else
+        ret = EVP_DigestVerify(ctx, signature->data, (size_t)signature->length, buf_in, inl);
     if (ret <= 0) {
         ERR_raise(ERR_LIB_ASN1, ERR_R_EVP_LIB);
         goto err;
     }
     ret = 1;
 err:
+    EVP_SIGNATURE_free(hss);
     EVP_MD_free(type);
     OPENSSL_clear_free(buf_in, inll);
     return ret;
